@@ -1,0 +1,53 @@
+name: test
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CI: "1"
+      OLLAMA_URL: http://127.0.0.1:11434
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (Mac/Linux)
+        if: runner.os != 'Windows'
+        run: bash install.sh
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call install.bat
+      - name: Unit tests
+        run: python tests/test_all.py -v
+      - name: Start fake Ollama and proxy
+        shell: bash
+        run: |
+          python tests/fake_ollama.py 11434 > fake.log 2>&1 &
+          if [ "$RUNNER_OS" = "Windows" ]; then (cmd //c start.bat > proxy.log 2>&1 &) ; else (./start.sh > proxy.log 2>&1 &) ; fi
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:11435/health && exit 0; sleep 1; done
+          cat fake.log proxy.log; exit 1
+      - name: Probes (Mac/Linux)
+        if: runner.os != 'Windows'
+        run: ./test.sh
+      - name: Probes (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call test.bat
+      - name: Check report and log
+        shell: bash
+        run: |
+          ls reports/*.html logs/*.jsonl
+          python -c "import json,glob;r=json.load(open(sorted(glob.glob('reports/*.json'))[-1]));s=sum(x['pass'] for x in r['results']);print(s,len(r['results']));assert s==len(r['results'])"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ matrix.os }}
+          path: |
+            reports/
+            logs/
+            *.log
