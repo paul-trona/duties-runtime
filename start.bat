@@ -1,4 +1,8 @@
 @echo off
 cd /d "%~dp0"
-where py >nul 2>nul && (py -3 -m duties_runtime) || (python -m duties_runtime)
+set PY=python
+where py >nul 2>nul && set PY=py -3
+%PY% -m duties_runtime
+set RC=%ERRORLEVEL%
 if not defined CI pause
+exit /b %RC%
